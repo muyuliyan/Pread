@@ -16,11 +16,12 @@ from PySide6.QtWidgets import (
     QTextEdit, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .display_title import display_title
 from .hotkeys import DEFAULT_KEYS, GlobalHotkeys
 from .lookup_window import LookupWindow
 from .model import Model
 from .reader_dialogs import ModelSettings, PaperPicker
-from .reader_style import READER_STYLE
+from .reader_style import READER_STYLE, paper_title_font
 from .reading import (
     add_note, export_notes, get_document, paragraphs, pdf_path, prepare, progress, save_progress, translate,
 )
@@ -141,6 +142,7 @@ class Reader(QMainWindow):
         active_layout.setContentsMargins(12, 10, 12, 10)
         active_layout.setSpacing(6)
         self.active_title = self.label("", "active-title")
+        self.active_title.setFont(paper_title_font(12))
         self.active_title.setWordWrap(True)
         self.active_details = self.label("", "rail-label")
         active_layout.addWidget(self.active_title)
@@ -227,6 +229,7 @@ class Reader(QMainWindow):
         facts.addWidget(self.prepare_button)
         intro.addLayout(facts)
         self.title = self.label("", "title")
+        self.title.setFont(paper_title_font(26))
         self.title.setWordWrap(True)
         self.title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         intro.addWidget(self.title)
@@ -463,7 +466,7 @@ class Reader(QMainWindow):
     def format_prose(self, pane, texts, *, original=False, hint=False):
         pane.clear()
         font = QFont()
-        font.setFamilies(["Georgia", "Cambria", "DejaVu Serif"] if original else
+        font.setFamilies(["Palatino Linotype", "Georgia", "Cambria", "DejaVu Serif"] if original else
                          ["Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI"])
         font.setPointSize(11 if hint else self.type_size)
         pane.document().setDefaultFont(font)
@@ -595,8 +598,9 @@ class Reader(QMainWindow):
         }.get(section, section)
 
     def refresh_paper_header(self):
-        self.active_title.setText(shorten(self.paper.title, width=76, placeholder="…") if self.paper else "暂无论文")
-        self.active_title.setToolTip(self.paper.title if self.paper else "")
+        title = display_title(self.paper.title) if self.paper else ""
+        self.active_title.setText(shorten(title, width=76, placeholder="…") if self.paper else "暂无论文")
+        self.active_title.setToolTip(title)
         self.active_details.setText(f"arXiv:{self.paper.id}v{self.paper.version}" if self.paper else "")
         self.prepare_button.setVisible(self.paper is not None and self.local_pdf is None)
         self.prepare_button.setText("准备 PDF")
@@ -615,7 +619,7 @@ class Reader(QMainWindow):
         ranking = self.papers[self.paper_index][1]
         self.metadata.setText("  ·  ".join(part for part in
                               (ranking, f"arXiv:{paper.id}v{paper.version}", paper.published) if part))
-        self.title.setText(paper.title)
+        self.title.setText(title)
         authors = "、".join(paper.authors[:4])
         if len(paper.authors) > 4:
             authors += f" 等 {len(paper.authors)} 人"

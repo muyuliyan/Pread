@@ -170,7 +170,7 @@ class ReaderTests(unittest.TestCase):
             self.skipTest("Qt is unavailable")
         app = QApplication.instance() or QApplication([])
         with connect(self.db_path) as db:
-            save_papers(db, [Paper("2601.99999", 1, "Parallel Reading", "Second summary",
+            save_papers(db, [Paper("2601.99999", 1, "Parallel$^2$ Reading", "Second summary",
                                    "2026-01-02", "2026-01-02", ["Example Author"], [])])
         window = Reader(self.db_path, self.paper.id, self.paper.version)
         picker = PaperPicker(window.papers, window.paper_index, window)
@@ -178,9 +178,12 @@ class ReaderTests(unittest.TestCase):
         app.processEvents()
         picker.search.setText("example 2601.99999")
         self.assertEqual(picker.results.count(), 1)
+        picker.search.setText("parallel2 reading")
+        self.assertEqual(picker.results.currentItem().text(), "Parallel² Reading")
         picker.accept_paper()
         window.open_paper(picker.selected)
-        self.assertEqual(window.title.text(), "Parallel Reading")
+        self.assertEqual(window.title.text(), "Parallel² Reading")
+        self.assertEqual(window.paper.title, "Parallel$^2$ Reading")
 
         requests = []
 

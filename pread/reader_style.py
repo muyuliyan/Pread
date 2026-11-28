@@ -1,5 +1,16 @@
+from PySide6.QtGui import QFont
+
+
+def paper_title_font(size):
+    font = QFont()
+    font.setFamilies(["Garamond", "Palatino Linotype", "Georgia", "Cambria Math", "SimSun", "DejaVu Serif"])
+    font.setPointSizeF(size)
+    font.setWeight(QFont.Weight.DemiBold)
+    return font
+
+
 READER_STYLE = """
-QWidget { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 13px; color: #202e29; }
+QWidget { font-size: 13px; color: #202e29; }
 QMainWindow, QWidget#reader { background: #f6f6f0; }
 QLabel { background: transparent; }
 QWidget#rail { background: #192d26; }
@@ -7,14 +18,14 @@ QLabel#brand { color: #f4f5ed; font-size: 27px; font-weight: 700; }
 QLabel#rail-label { color: #a5beb2; font-size: 12px; font-weight: 600; }
 QLabel#rail-hint { color: #a5beb2; }
 QWidget#active-paper { background: #263e34; border: 1px solid #41594d; border-radius: 8px; }
-QLabel#active-title { color: #f3f7f1; font-weight: 600; }
+QLabel#active-title { color: #f3f7f1; font-size: 16px; font-weight: 600; }
 QComboBox QAbstractItemView { background: #fffefa; color: #202e29; padding: 4px; }
 QListWidget#outline { background: transparent; border: 0; color: #e1eae0; outline: 0; }
 QListWidget#outline::item { padding: 9px 10px; border-radius: 6px; }
 QListWidget#outline::item:hover { background: #283e35; }
 QListWidget#outline::item:selected { background: #35594a; color: #ffffff; }
 QWidget#topbar, QWidget#footer { background: #fcfcf7; }
-QLabel#title { color: #162922; font-size: 30px; font-weight: 700; }
+QLabel#title { color: #162922; font-size: 35px; font-weight: 600; }
 QLabel#metadata, QLabel#location { color: #53665c; }
 QLabel#authors { color: #465b50; }
 QLabel#pane-heading { color: #263d32; font-size: 14px; font-weight: 700; }

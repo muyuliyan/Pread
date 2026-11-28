@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QDesktopServices
 
+from .display_title import display_title
 from .knowledge import answer
 from .reading import TRANSLATE_PROMPT
 from .store import connect
@@ -88,7 +89,7 @@ class LookupWindow(QDialog):
             if "term" in source:
                 label = f"{source['term']} · {source['source']}"
             else:
-                label = f"{source['title']} · p. {source['page']} · {source['section']}\n{source['text'][:240]}"
+                label = f"{display_title(source['title'])} · p. {source['page']} · {source['section']}\n{source['text'][:240]}"
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, source)
             self.sources.addItem(item)

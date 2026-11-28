@@ -1,3 +1,5 @@
+from unicodedata import normalize
+
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
@@ -5,7 +7,9 @@ from PySide6.QtWidgets import (
     QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout,
 )
 
+from .display_title import display_title
 from .model import Model
+from .reader_style import paper_title_font
 
 TITLE = Qt.ItemDataRole.UserRole + 1
 DETAILS = Qt.ItemDataRole.UserRole + 2
@@ -13,16 +17,9 @@ WRAP = Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.A
 
 
 class PaperRows(QStyledItemDelegate):
-    @staticmethod
-    def font(option):
-        font = QFont(option.font)
-        font.setPointSize(11)
-        font.setWeight(font.Weight.DemiBold)
-        return font
-
     def sizeHint(self, option, index):
         width = max(240, self.parent().viewport().width() - 32)
-        metrics = QFontMetrics(self.font(option))
+        metrics = QFontMetrics(paper_title_font(13))
         title = metrics.boundingRect(QRect(0, 0, width, 800), WRAP, index.data(TITLE))
         return QSize(0, title.height() + 42)
 
@@ -36,7 +33,7 @@ class PaperRows(QStyledItemDelegate):
         painter.setBrush(QColor("#e8f2e7" if selected else "#f4f7ef" if hovered else "#fffefa"))
         painter.drawRoundedRect(rect, 8, 8)
         title_rect = rect.adjusted(14, 9, -14, -28)
-        painter.setFont(self.font(option))
+        painter.setFont(paper_title_font(13))
         painter.setPen(QColor("#20392e"))
         painter.drawText(title_rect, WRAP, index.data(TITLE))
         detail_font = QFont(option.font)
@@ -97,19 +94,20 @@ class PaperPicker(QDialog):
 
     def filter(self, query):
         self.results.clear()
-        terms = query.casefold().split()
+        terms = normalize("NFKC", query).casefold().split()
         matches = []
         for index, (paper, badge) in enumerate(self.papers):
-            searchable = f"{paper.id} {paper.title} {' '.join(paper.authors)}".casefold()
+            title = display_title(paper.title)
+            searchable = normalize("NFKC", f"{paper.id} {paper.title} {title} {' '.join(paper.authors)}").casefold()
             if all(term in searchable for term in terms):
-                matches.append((index, paper, badge))
-        for index, paper, badge in matches:
+                matches.append((index, paper, badge, title))
+        for index, paper, badge, title in matches:
             authors = "、".join(paper.authors[:2])
             metadata = "  ·  ".join(part for part in
                                     (badge, f"arXiv:{paper.id}v{paper.version}", paper.published, authors) if part)
-            item = QListWidgetItem(paper.title)
+            item = QListWidgetItem(title)
             item.setData(Qt.ItemDataRole.UserRole, index)
-            item.setData(TITLE, paper.title)
+            item.setData(TITLE, title)
             item.setData(DETAILS, metadata)
             self.results.addItem(item)
             if index == self.selected:
