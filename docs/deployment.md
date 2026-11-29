@@ -12,6 +12,10 @@ python -m venv .venv
 
 如使用 VPS 采集，注册时传入 `-Markers D:\data\markers.json`。任务会先导入快照，再在本地排序。手动验收可先执行 `research weekly --markers D:\data\markers.json`。
 
+也可以在阅读器底部的“同步设置”填写 SSH 目标、端口和服务器上的快照绝对路径。保存后会试拉一次，此后每次打开阅读器都会在后台拉取并导入。它使用 Windows 已经配置的 OpenSSH 认证和已知主机记录。目标应能通过免交互 SSH 登录。同步失败时，可在同步按钮的提示里查看原因，继续使用本地论文库。
+
+打包 Windows 阅读器时，在项目虚拟环境中安装 PyInstaller（`.\.venv\Scripts\python.exe -m pip install pyinstaller`），再运行 `.\deploy\windows\package-reader.ps1`。输出位于 `dist\Pread`，需要保留 `Pread.exe` 和同目录的 `_internal`。可用 `Pread.exe --db "D:\workre\Pread\data\research.db"` 继续使用原有本地库。
+
 ## Debian VPS
 
 在 VPS 的仓库根目录执行以下命令。服务每周五北京时间 08:00 单进程采集，只安装基础 CLI。它按页写 SQLite，流式导出最近 90 天的版本记录，成功后原子替换快照。

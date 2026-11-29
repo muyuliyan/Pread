@@ -1,4 +1,5 @@
 from contextlib import redirect_stdout
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
 import json
@@ -7,8 +8,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from pread.cli import main
+from pread.marker_sync import MarkerSource
 from pread.model import MODEL_SETTING, Model
 from pread.reading import (
     add_note, export_notes, paragraphs, prepare, progress, save_progress, translate,
@@ -222,6 +225,49 @@ class ReaderTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+                window.close()
+                window.deleteLater()
+                QTest.qWait(50)
+
+    def test_reader_synchronizes_on_open_and_reopen(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        try:
+            from PySide6.QtTest import QTest
+            from PySide6.QtWidgets import QApplication
+            from pread.desktop import Reader
+        except ImportError:
+            self.skipTest("Qt is unavailable")
+        app = QApplication.instance() or QApplication([])
+        with connect(self.db_path) as db:
+            MarkerSource("root@example.com").save(db)
+        calls = []
+        new_paper = Paper("2601.99999", 1, "New paper", "", "2026-01-02", "2026-01-02", [], [])
+
+        def download(_, destination):
+            calls.append(destination)
+            destination.write_text(json.dumps({"format": 1, "versions": [asdict(new_paper)]}), encoding="utf-8")
+
+        def wait_for_sync(window, expected):
+            for _ in range(100):
+                if len(calls) == expected and window.sync_job is None:
+                    break
+                QTest.qWait(20)
+            self.assertEqual(len(calls), expected)
+            self.assertIsNone(window.sync_job)
+            self.assertEqual(window.sync_button.text(), "已同步")
+
+        with patch.object(MarkerSource, "download", download):
+            window = Reader(self.db_path, self.paper.id, self.paper.version)
+            try:
+                window.show()
+                wait_for_sync(window, 1)
+                self.assertEqual({paper.id for paper, _ in window.papers}, {self.paper.id, new_paper.id})
+                self.assertEqual(window.paper, self.paper)
+                window.hide()
+                app.processEvents()
+                window.show()
+                wait_for_sync(window, 2)
+            finally:
                 window.close()
                 window.deleteLater()
                 QTest.qWait(50)

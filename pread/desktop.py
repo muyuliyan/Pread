@@ -1,8 +1,10 @@
 import json
 from bisect import bisect_right
+from datetime import datetime
 from pathlib import Path
 from textwrap import shorten
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRunnable, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import (
@@ -19,8 +21,9 @@ from PySide6.QtWidgets import (
 from .display_title import display_title
 from .hotkeys import DEFAULT_KEYS, GlobalHotkeys
 from .lookup_window import LookupWindow
+from .marker_sync import MarkerSource, SYNC_SETTING
 from .model import Model
-from .reader_dialogs import ModelSettings, PaperPicker
+from .reader_dialogs import ModelSettings, PaperPicker, SyncSettings
 from .reader_style import READER_STYLE, paper_title_font
 from .reading import (
     add_note, export_notes, get_document, paragraphs, pdf_path, prepare, progress, save_progress, translate,
@@ -75,6 +78,11 @@ class Reader(QMainWindow):
         self.session_model = None
         self.paper_index = -1
         config = config or {}
+        self.config = config
+        self.today = today
+        self.sync_job = None
+        with connect(db_path) as db:
+            self.marker_source = MarkerSource.load(db)
         self.embedding_model = config.get("embedding_model", "BAAI/bge-m3")
         self.lookup_window = LookupWindow(self)
         self.hotkeys = None
@@ -288,6 +296,15 @@ class Reader(QMainWindow):
         footer.addWidget(self.next_button)
         footer.addWidget(self.location)
         footer.addStretch()
+        self.sync_button = QToolButton()
+        self.sync_button.setText("同步" if self.marker_source else "同步设置")
+        self.sync_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        sync_menu = QMenu(self.sync_button)
+        self.sync_now = sync_menu.addAction("立即同步", self.sync_at_open)
+        self.sync_now.setEnabled(self.marker_source is not None)
+        sync_menu.addAction("同步设置", self.configure_sync)
+        self.sync_button.setMenu(sync_menu)
+        footer.addWidget(self.sync_button)
         self.detail = self.label("", "metadata")
         footer.addWidget(self.detail)
         self.budget = ReaderCombo()
@@ -371,6 +388,63 @@ class Reader(QMainWindow):
             if self.modes.currentIndex() in (0, 2):
                 self.refresh_translation(self.current_passage())
             self.statusBar().showMessage(f"已保存模型 · {self.session_model.name}", 5000)
+
+    def configure_sync(self):
+        if self.sync_job is not None:
+            return
+        dialog = SyncSettings(self.marker_source, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.marker_source = dialog.source
+            with connect(self.db_path) as db:
+                if self.marker_source:
+                    self.marker_source.save(db)
+                else:
+                    db.execute("DELETE FROM settings WHERE key = ?", (SYNC_SETTING,))
+            self.sync_now.setEnabled(self.marker_source is not None)
+            self.sync_button.setText("同步" if self.marker_source else "同步设置")
+            self.sync_button.setToolTip("")
+            self.sync_at_open()
+        dialog.deleteLater()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self.sync_at_open)
+
+    @Slot()
+    def sync_at_open(self):
+        if self.marker_source is None or self.sync_job is not None:
+            return
+        source = self.marker_source
+        if self.today is not None:
+            self.today = datetime.now(ZoneInfo(self.config.get("timezone", "Asia/Shanghai"))).date()
+        today = self.today
+        self.sync_button.setText("同步中…")
+        self.sync_button.setEnabled(False)
+        self.sync_job = Job(lambda: source.sync(self.db_path, self.config, today))
+        self.sync_job.signals.done.connect(self.sync_finished)
+        QThreadPool.globalInstance().start(self.sync_job)
+
+    @Slot(object)
+    def sync_finished(self, result):
+        self.sync_job = None
+        self.sync_button.setEnabled(True)
+        succeeded, data = result
+        if not succeeded:
+            self.sync_button.setText("同步失败")
+            self.sync_button.setToolTip(data)
+            self.statusBar().showMessage("快照同步失败，继续使用本地论文库。", 10000)
+            return
+        paper = self.paper
+        index = self.populate_library(self.db_path, paper.id if paper else None,
+                                      paper.version if paper else None, self.today)
+        if paper:
+            self.paper_index = index
+            self.paper = self.papers[index][0]
+            self.refresh_paper_header()
+        else:
+            self.open_paper(index)
+        self.sync_button.setText("已同步")
+        self.sync_button.setToolTip(f"收到 {data} 条论文版本记录。")
 
     def setup_desktop_actions(self, keys):
         app = QApplication.instance()

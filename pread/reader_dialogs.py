@@ -4,10 +4,11 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout,
+    QPushButton, QSpinBox, QStyle, QStyledItemDelegate, QVBoxLayout,
 )
 
 from .display_title import display_title
+from .marker_sync import DEFAULT_REMOTE_PATH, MarkerSource
 from .model import Model
 from .reader_style import paper_title_font
 
@@ -194,3 +195,49 @@ class ModelSettings(QDialog):
         if not self.reader.start_job(lambda: model.complete("Reply with OK.", "Connection test."),
                                      lambda _: complete("连接成功，模型已返回响应。"), complete):
             complete("另一项后台任务正在运行，请稍后再试。")
+
+
+class SyncSettings(QDialog):
+    def __init__(self, source, parent):
+        super().__init__(parent)
+        self.source = source
+        self.setWindowTitle("Pread · 论文同步")
+        self.setMinimumWidth(540)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(12)
+        heading = QLabel("论文同步")
+        heading.setObjectName("dialog-title")
+        layout.addWidget(heading)
+        form = QFormLayout()
+        self.target = QLineEdit(source.target if source else "")
+        self.target.setPlaceholderText("例如 root@vps.example.com 或 SSH 别名")
+        self.path = QLineEdit(source.path if source else DEFAULT_REMOTE_PATH)
+        self.port = QSpinBox()
+        self.port.setRange(0, 65535)
+        self.port.setSpecialValueText("使用 SSH 配置")
+        self.port.setValue((source.port or 0) if source else 0)
+        form.addRow("SSH 目标", self.target)
+        form.addRow("远程快照", self.path)
+        form.addRow("SSH 端口", self.port)
+        layout.addLayout(form)
+        self.message = QLabel("打开阅读器时自动同步。使用 Windows 已配置的 SSH 认证，清空 SSH 目标可停用。")
+        self.message.setObjectName("metadata")
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.message.setWordWrap(True)
+        layout.addWidget(self.message)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.addButton("保存", QDialogButtonBox.ButtonRole.AcceptRole).setObjectName("primary")
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept_settings)
+        layout.addWidget(buttons)
+
+    def accept_settings(self):
+        target = self.target.text().strip()
+        try:
+            self.source = MarkerSource(target, self.path.text().strip(), self.port.value() or None) if target else None
+        except ValueError as error:
+            self.message.setText(str(error))
+            return
+        self.accept()
