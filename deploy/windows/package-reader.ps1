@@ -10,7 +10,7 @@ try {
     $env:PYINSTALLER_CONFIG_DIR = Join-Path $projectRoot 'build\pyinstaller-cache'
     $options = @(
         '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed',
-        '--name', 'Pread', '--icon', 'NONE', '--paths', $projectRoot,
+        '--name', 'Pread', '--icon', 'deploy/windows/pread.ico', '--paths', $projectRoot,
         '--specpath', 'build', '--collect-data', 'pread', '--collect-data', 'tzdata',
         'deploy/windows/reader_entry.py'
     )
