@@ -92,12 +92,13 @@ def ensure_week(db, args, config, today):
     if setting(db, "paused") == "1":
         return {"week": week, "status": "paused"}
     previous = db.execute("SELECT payload FROM recommendation WHERE week = ?", (week,)).fetchone()
-    if previous:
+    preview = getattr(args, "preview", False)
+    if previous and not preview:
         return json.loads(previous[0])
     if getattr(args, "markers", None):
         import_markers(db, args.markers)
         db.commit()
-    elif not args.no_collect:
+    elif not args.no_collect and not preview:
         collect(args, db, config)
     if getattr(args, "calibrate", False):
         config = calibrated_config(db, config)
@@ -115,6 +116,8 @@ def ensure_week(db, args, config, today):
             return {"week": week, "status": "review-unavailable", "review_candidates": candidates}
     result = {"week": week, "status": "ready", "primary": candidates[0],
               "alternatives": candidates[1:3], "review_candidates": candidates}
+    if preview:
+        return result | {"preview": True}
     db.execute("INSERT OR IGNORE INTO recommendation VALUES (?, ?)", (week, json.dumps(result)))
     return json.loads(db.execute("SELECT payload FROM recommendation WHERE week = ?", (week,)).fetchone()[0])
 
@@ -141,6 +144,7 @@ def parser():
     weekly.add_argument("--semantic", action="store_true")
     weekly.add_argument("--rerank", action="store_true", help="Rerank the twenty highest-scoring candidates locally")
     weekly.add_argument("--review", action="store_true", help="Download and assess up to five candidates with the configured model")
+    weekly.add_argument("--preview", action="store_true", help="Recompute from the local catalog without replacing weekly picks")
     weekly.add_argument("--calibrate", action="store_true", help="Use topic preferences calibrated from reading feedback")
     weekly.add_argument("--no-collect", action="store_true", help="Use the existing local catalog")
     weekly.add_argument("--markers", type=Path, help="Import a metadata snapshot as the weekly collection step")

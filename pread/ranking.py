@@ -6,13 +6,26 @@ import tomllib
 
 from .store import latest_papers, paper_evidence
 
+DIMENSIONS = {
+    "relevance": "主题相关性", "quality": "研究和验证质量", "novelty": "创新性",
+    "reproducibility": "可复现性", "freshness": "时效性", "impact": "外部影响",
+    "learning_value": "学习价值", "reading_fit": "阅读预算适配", "reporting": "公开报告线索",
+}
+REPORTING_CUES = {
+    "quantified_result": re.compile(r"\b\d+(?:\.\d+)?\s*(?:%|×|ms\b|tokens/s\b)|\b\d+(?:\.\d+)?x\b", re.I),
+    "evaluation_setup": re.compile(r"\b(?:benchmarks?|datasets?|test sets?|held.out|ablation)\b", re.I),
+    "comparative_claim": re.compile(r"\b(?:baselines?|control group|compared (?:to|with)|outperforms?)\b", re.I),
+}
 
 def load_config(path=None):
     config = tomllib.loads(files("pread").joinpath("defaults.toml").read_text(encoding="utf-8"))
     if path:
         with path.open("rb") as stream:
             overrides = tomllib.load(stream)
-        overrides["weights"] = config["weights"] | overrides.get("weights", {})
+        supplied = overrides.get("weights", {})
+        if supplied and "reporting" not in supplied:
+            config["weights"].update(relevance=.30, reading_fit=.10, reporting=0.0)
+        overrides["weights"] = config["weights"] | supplied
         config.update(overrides)
     weights = config["weights"]
     if (not all(math.isfinite(weight) and weight >= 0 for weight in weights.values())
@@ -66,6 +79,26 @@ def score_signals(values, weights):
     return (score / coverage if coverage else 0.0), coverage
 
 
+def scorecard(signals, weights):
+    observed, coverage = score_signals(signals, weights)
+    return {
+        "score": round(.5 + (observed - .5) * coverage, 6),
+        "observed_score": round(observed, 6) if coverage else None,
+        "coverage": round(coverage, 6),
+        "missing_signals": [name for name, weight in weights.items() if weight and signals.get(name) is None],
+        "needs_review": signals.get("quality") is None or coverage < .75,
+    }
+
+
+def reporting_cues(abstract, evidence):
+    cues = [name for name, pattern in REPORTING_CUES.items() if pattern.search(abstract)]
+    if re.search(r"https?://(?:github\.com|gitlab\.com|huggingface\.co)/[\w.-]+/[\w.-]+", abstract, re.I):
+        cues.append("artifact_link")
+    elif evidence.get("github", {}).get("url"):
+        cues.append("artifact_link")
+    return cues
+
+
 def impact(evidence):
     citations = evidence.get("semantic-scholar", {}).get("citations")
     if citations is None:
@@ -98,9 +131,8 @@ def rerank(cards, config, model=None):
             raise ValueError("Reranker score must be between zero and one")
         weighted = topics[card["topic"]]["weight"] * probability
         signals = card["signals"] | {"relevance": .65 * card["signals"]["relevance"] + .35 * weighted}
-        score, coverage = score_signals(signals, config["weights"])
         reordered.append(card | {"signals": signals, "reranker_relevance": round(weighted, 6),
-                                 "score": round(score, 6), "coverage": round(coverage, 6)})
+                                 **scorecard(signals, config["weights"])})
     return sorted(reordered, key=lambda card: (-card["score"], card["id"]))
 
 
@@ -124,17 +156,16 @@ def rank(db, config, today: date, days=30, top=20, semantic=False):
     for paper in papers:
         relevance_score, topic = semantic_by_id.get(paper.id, keyword[paper.id])
         age = (today - date.fromisoformat(paper.published)).days
-        minutes = [180, 240] if len(tokens(paper.abstract)) <= 250 else [210, 280]
         signals = dict.fromkeys(config["weights"])
         evidence = evidence_by_id.get(paper.id, {})
+        cues = reporting_cues(paper.abstract, evidence)
         signals.update(relevance=relevance_score, freshness=2 ** (-age / config["half_life_days"]),
-                       reading_fit=min(1.0, 240 / minutes[-1]), impact=impact(evidence))
-        score, coverage = score_signals(signals, config["weights"])
+                       impact=impact(evidence), reporting=.5 + len(cues) / 8 if cues else None)
         cards.append(dict(
             id=paper.id, version=paper.version, title=paper.title, url=paper.url,
             pdf_url=paper.pdf_url, abstract=paper.abstract, published=paper.published,
-            topic=topic, score=round(score, 6), coverage=round(coverage, 6), signals=signals,
-            estimated_read_minutes=minutes, needs_review=coverage < .75,
+            topic=topic, signals=signals, reporting_cues=cues, estimated_read_minutes=None,
+            **scorecard(signals, config["weights"]),
         ))
         if evidence:
             cards[-1]["public_evidence"] = {source: item["url"] for source, item in evidence.items()}

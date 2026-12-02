@@ -23,12 +23,14 @@ class ModelStub:
 
     def complete(self, prompt, payload):
         self.calls += 1
+        entry = {"score": .8, "reason": "可核对", "evidence": [
+            {"key": json.loads(payload)["evidence"][0]["key"], "quote": self.quote},
+        ]}
         return json.dumps({
-            "quality": 0.9, "novelty": 0.8, "reproducibility": 0.6, "learning_value": 0.7,
+            "criteria": {"methodology": entry, "validation": entry,
+                         "novelty": entry, "reproducibility": entry, "learning_value": None},
             "contribution": "加速内核", "limitations": [], "prerequisites": ["CUDA"],
-            "reading_minutes": [180, 225], "evidence": [
-                {"key": json.loads(payload)["evidence"][0]["key"], "quote": self.quote},
-            ],
+            "reading_minutes": [180, 225],
         })
 
 
@@ -55,6 +57,8 @@ class PersonalizationTests(unittest.TestCase):
             model = ModelStub("16 GPUs")
             result = review(db, self.paper, model)
             self.assertIsNone(result["novelty"])
+            self.assertIsNone(result["learning_value"])
+            self.assertAlmostEqual(result["quality"], .695)
             self.assertEqual(result["evidence"][0]["page"], 3)
             self.assertEqual(review(db, self.paper, model), result)
             self.assertEqual(model.calls, 1)
@@ -86,4 +90,4 @@ class PersonalizationTests(unittest.TestCase):
         card = next(card for card in result if card["id"] == self.paper.id)
         self.assertAlmostEqual(card["reranker_relevance"], .81)
         self.assertIsNone(card["signals"]["quality"])
-        self.assertEqual(card["coverage"], .45)
+        self.assertEqual(card["coverage"], .40)

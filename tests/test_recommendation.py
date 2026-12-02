@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 from pread.arxiv import Arxiv, parse_feed
 from pread.cli import ensure_week, export_markers, main
-from pread.ranking import load_config, rank, score_signals
+from pread.ranking import load_config, rank, score_signals, scorecard
 from pread.store import Paper, connect, latest_papers, save_papers
 
 ATOM = """<feed xmlns="http://www.w3.org/2005/Atom"><entry>
@@ -38,7 +38,7 @@ class RecommendationTests(unittest.TestCase):
             save_papers(db, [self.paper, self.paper, replace(self.paper, version=1)])
             self.assertEqual(latest_papers(db), [self.paper])
             card, = rank(db, self.config, self.today)
-            self.assertEqual(card["coverage"], .45)
+            self.assertEqual(card["coverage"], .30)
             self.assertIsNone(card["signals"]["quality"])
             self.assertTrue(card["needs_review"])
             db.execute("INSERT INTO paper_state VALUES (?, 'skipped')", (self.paper.id,))
@@ -92,6 +92,29 @@ class RecommendationTests(unittest.TestCase):
 
     def test_coverage_keeps_unknown_distinct_from_zero(self):
         self.assertEqual(score_signals({"a": 0, "b": None}, {"a": .3, "b": .7}), (0, .3))
+        thin = scorecard({"a": .9}, {"a": .3, "quality": .7})
+        self.assertEqual((thin["observed_score"], thin["score"], thin["coverage"]), (.9, .62, .3))
+        self.assertEqual(thin["missing_signals"], ["quality"])
+
+    def test_weekly_preview_keeps_saved_pick_and_reports_abstract_cues(self):
+        args = Namespace(no_collect=True, days=30, semantic=False, preview=False)
+        with connect(self.db_path) as db:
+            save_papers(db, [self.paper])
+            saved = ensure_week(db, args, self.config, self.today)
+            updated = replace(self.paper, version=self.paper.version + 1,
+                              abstract="FlashAttention outperforms a baseline by 17% on benchmark datasets.")
+            save_papers(db, [updated])
+            args.preview = True
+            proposed = ensure_week(db, args, self.config, self.today)
+            self.assertTrue(proposed["preview"])
+            candidate = proposed["primary"]
+            self.assertEqual(candidate["version"], updated.version)
+            self.assertEqual(set(candidate["reporting_cues"]),
+                             {"quantified_result", "evaluation_setup", "comparative_claim"})
+            self.assertIsNone(candidate["signals"]["quality"])
+            self.assertIsNone(candidate["estimated_read_minutes"])
+            args.preview = False
+            self.assertEqual(ensure_week(db, args, self.config, self.today), saved)
 
     def test_filtered_snapshot_handoff_is_idempotent(self):
         export_path = self.directory / "markers.json"

@@ -23,6 +23,7 @@ from .hotkeys import DEFAULT_KEYS, GlobalHotkeys
 from .lookup_window import LookupWindow
 from .marker_sync import MarkerSource, SYNC_SETTING
 from .model import Model
+from .ranking import DIMENSIONS
 from .reader_dialogs import ModelSettings, PaperPicker, SyncSettings
 from .reader_style import READER_STYLE, paper_title_font
 from .reading import (
@@ -345,8 +346,11 @@ class Reader(QMainWindow):
                 recommendation = db.execute("SELECT payload FROM recommendation WHERE week = ?",
                                             (f"{week.year}-W{week.week:02d}",)).fetchone()
             ordered = []
+            self.recommendation_cards = {}
             if recommendation:
                 rec = json.loads(recommendation[0])
+                self.recommendation_cards = {(card["id"], card["version"]): card
+                                             for card in (rec["primary"], *rec["alternatives"])}
                 ordered = [(get_paper(db, card["id"], card["version"]), label)
                            for label, card in zip(["主推荐", "备选 1", "备选 2"],
                                                   [rec["primary"], *rec["alternatives"]])]
@@ -685,14 +689,25 @@ class Reader(QMainWindow):
         self.modes.setEnabled(self.paper is not None)
         if self.paper is None:
             self.metadata.clear()
+            self.metadata.setToolTip("")
             self.title.setText("论文库为空")
             self.authors.clear()
             self.state.clear()
             return
         paper = self.paper
         ranking = self.papers[self.paper_index][1]
+        card = self.recommendation_cards.get((paper.id, paper.version), {})
+        signals = card.get("signals", {})
+        coverage = card.get("coverage")
+        summary = f"证据覆盖 {coverage:.0%}" if coverage is not None else ""
+        if summary and signals.get("quality") is None:
+            summary += " · 质量待评"
         self.metadata.setText("  ·  ".join(part for part in
-                              (ranking, f"arXiv:{paper.id}v{paper.version}", paper.published) if part))
+                              (ranking, f"arXiv:{paper.id}v{paper.version}", paper.published, summary) if part))
+        self.metadata.setToolTip("\n".join(
+            f"{DIMENSIONS.get(name, name)}  {value:.0%}" if value is not None else
+            f"{DIMENSIONS.get(name, name)}  缺少证据" for name, value in signals.items()
+        ))
         self.title.setText(title)
         authors = "、".join(paper.authors[:4])
         if len(paper.authors) > 4:

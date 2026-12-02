@@ -47,4 +47,4 @@ class EvidenceTests(unittest.TestCase):
             card, = rank(db, load_config(), date(2026, 1, 2))
             self.assertGreater(card["signals"]["impact"], 0)
             self.assertIsNone(card["signals"]["quality"])
-            self.assertEqual(card["coverage"], .5)
+            self.assertEqual(card["coverage"], .45)

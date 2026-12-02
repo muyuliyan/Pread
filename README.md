@@ -60,7 +60,9 @@ research link SOURCE_ID TARGET_ID "比较基线" "Results, p. 6"
 research research-search "FlashAttention"
 ~~~
 
-review 使用已准备的 PDF。weekly --review 会为本周最多五篇候选取回 PDF，并向已配置的模型发送精选摘录与相关先前论文的摘要。审稿引用与摘录逐字核对，再将有效的分项分数纳入排序。失败的候选保留基础评分，可查看失败原因。已生成的周推荐可重复读取。使用 --calibrate 时，收集至少四周反馈后才会小幅调整主题权重。
+默认推荐从标题和摘要提取主题相关性与公开报告线索，并结合时效性及已有外部影响数据。定量结果、评测设置、对照描述和制品链接属于报告线索。排名分把已知信号按配置权重加总，为缺失部分采用中性先验 0.5，同时列出证据覆盖率和未评维度。阅读时长由正文评审估计。
+
+review 使用已准备的 PDF。weekly --review 会为最多五篇候选取回 PDF，并向已配置的模型发送精选摘录与相关先前论文的摘要。质量由方法、验证、比较和局限性组成。每项评分需给出可逐字核对的引用，质量总分至少需要方法和验证两项支持，创新性还需要先前工作的引用。失败的候选保留基础评分并显示原因。使用 weekly --preview 可以从本地库重新评估并查看结果，配合 --review 可试跑正文评审。周推荐存档继续用于阅读和反馈。
 
 安装 pread[semantic] 后，可用 --rerank 加入本地二次排序。默认模型为 [BGE Reranker v2 M3](https://huggingface.co/BAAI/bge-reranker-v2-m3)，可通过 TOML 的 reranker_model 指定模型名或本地目录。
 

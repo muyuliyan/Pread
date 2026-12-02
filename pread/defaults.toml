@@ -5,14 +5,15 @@ embedding_model = "BAAI/bge-m3"
 reranker_model = "BAAI/bge-reranker-v2-m3"
 
 [weights]
-relevance = 0.30
+relevance = 0.25
 quality = 0.20
 novelty = 0.15
 reproducibility = 0.10
 freshness = 0.05
 impact = 0.05
 learning_value = 0.05
-reading_fit = 0.10
+reading_fit = 0.05
+reporting = 0.10
 
 [topics.ai_systems]
 weight = 1.0
