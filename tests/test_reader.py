@@ -267,6 +267,9 @@ class ReaderTests(unittest.TestCase):
                 app.processEvents()
                 window.show()
                 wait_for_sync(window, 2)
+                window.show_sync_history()
+                self.assertIn("新增 1 条", window.sync_history.entries.toPlainText())
+                self.assertIn("新增 0 条", window.sync_history.entries.toPlainText())
             finally:
                 window.close()
                 window.deleteLater()

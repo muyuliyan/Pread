@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sync_log (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    result TEXT,
+    error TEXT
+);
 CREATE TABLE IF NOT EXISTS paper_evidence (
     id TEXT NOT NULL,
     source TEXT NOT NULL,
@@ -127,7 +136,8 @@ def save_papers(db, papers):
         """INSERT INTO paper_version VALUES (?, ?, ?, ?)
            ON CONFLICT(id, version) DO UPDATE
            SET published = excluded.published, payload = excluded.payload
-           WHERE json_extract(excluded.payload, '$.updated') >= json_extract(payload, '$.updated')""",
+           WHERE json_extract(excluded.payload, '$.updated') >= json_extract(payload, '$.updated')
+             AND excluded.payload <> payload""",
         ((paper.id, paper.version, paper.published, json.dumps(asdict(paper))) for paper in papers),
     )
 

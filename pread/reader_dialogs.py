@@ -4,7 +4,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QPushButton, QSpinBox, QStyle, QStyledItemDelegate, QVBoxLayout,
+    QPlainTextEdit, QPushButton, QSpinBox, QStyle, QStyledItemDelegate, QVBoxLayout,
 )
 
 from .display_title import display_title
@@ -241,3 +241,17 @@ class SyncSettings(QDialog):
             self.message.setText(str(error))
             return
         self.accept()
+
+
+class SyncHistory(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("论文更新日志")
+        self.resize(690, 440)
+        layout = QVBoxLayout(self)
+        self.entries = QPlainTextEdit()
+        self.entries.setReadOnly(True)
+        layout.addWidget(self.entries)
+
+    def set_entries(self, entries):
+        self.entries.setPlainText("\n\n".join(entries) if entries else "暂无同步或连接测试记录。")

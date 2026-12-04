@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 import gzip
 import json
@@ -25,13 +25,38 @@ class MarkerSyncTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch.object(MarkerSource, "download", download):
             path = Path(folder) / "research.db"
             records = [asdict(paper)]
-            self.assertEqual(source.sync(path, config, today), 1)
+            self.assertEqual(source.sync(path, config, today), {"imported": 1, "added": 1, "updated": 0})
+            self.assertEqual(source.sync(path, config, today), {"imported": 1, "added": 0, "updated": 0})
+            revised = replace(paper, abstract="Updated metadata")
+            records = [asdict(revised)]
+            self.assertEqual(source.sync(path, config, today), {"imported": 1, "added": 0, "updated": 1})
             records = [asdict(paper) | {"id": "2611.99999"}, asdict(paper) | {"version": 0}]
             with self.assertRaises(ValueError):
                 source.sync(path, config, today)
             with connect(path) as db:
-                self.assertEqual(latest_papers(db), [paper])
+                self.assertEqual(latest_papers(db), [revised])
                 self.assertIsNotNone(db.execute("SELECT 1 FROM recommendation").fetchone())
+                log = db.execute("SELECT * FROM sync_log ORDER BY id").fetchall()
+                self.assertEqual(len(log), 4)
+                self.assertEqual(json.loads(log[1]["result"])["added"], 0)
+                self.assertTrue(log[3]["error"])
+                self.assertTrue(all(row["finished_at"] for row in log))
+
+    def test_probe_records_reachable_server_and_missing_snapshot(self):
+        source = MarkerSource("reader@example.com")
+        responses = iter((b"1760000000 1024\n", b"missing\n"))
+
+        def remote(_, command, stream, timeout):
+            self.assertIn("stat", command)
+            self.assertEqual(timeout, 15)
+            stream.write(next(responses))
+
+        with TemporaryDirectory() as folder, patch.object(MarkerSource, "run_remote", remote):
+            path = Path(folder) / "research.db"
+            self.assertEqual(source.probe(path)["bytes"], 1024)
+            self.assertFalse(source.probe(path)["readable"])
+            with connect(path) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM sync_log WHERE kind = 'probe'").fetchone()[0], 2)
 
     def test_download_uses_noninteractive_ssh_and_configured_port(self):
         source = MarkerSource("root@127.0.0.1", "/home/reader/markers.json", 2222)

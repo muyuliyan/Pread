@@ -24,7 +24,7 @@ from .lookup_window import LookupWindow
 from .marker_sync import MarkerSource, SYNC_SETTING
 from .model import Model
 from .ranking import DIMENSIONS
-from .reader_dialogs import ModelSettings, PaperPicker, SyncSettings
+from .reader_dialogs import ModelSettings, PaperPicker, SyncHistory, SyncSettings
 from .reader_style import READER_STYLE, paper_title_font
 from .reading import (
     add_note, export_notes, get_document, paragraphs, pdf_path, prepare, progress, save_progress, translate,
@@ -82,6 +82,8 @@ class Reader(QMainWindow):
         self.config = config
         self.today = today
         self.sync_job = None
+        self.probe_job = None
+        self.sync_history = SyncHistory(self)
         with connect(db_path) as db:
             self.marker_source = MarkerSource.load(db)
         self.embedding_model = config.get("embedding_model", "BAAI/bge-m3")
@@ -92,6 +94,7 @@ class Reader(QMainWindow):
         self.setMinimumSize(780, 530)
         self.setStyleSheet(READER_STYLE)
         self.build_layout()
+        self.update_sync_tooltip()
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.show_clock)
         self.clock.start(1000)
@@ -303,6 +306,9 @@ class Reader(QMainWindow):
         sync_menu = QMenu(self.sync_button)
         self.sync_now = sync_menu.addAction("立即同步", self.sync_at_open)
         self.sync_now.setEnabled(self.marker_source is not None)
+        self.probe_now = sync_menu.addAction("测试服务器连接", self.test_server_connection)
+        self.probe_now.setEnabled(self.marker_source is not None)
+        sync_menu.addAction("更新日志", self.show_sync_history)
         sync_menu.addAction("同步设置", self.configure_sync)
         self.sync_button.setMenu(sync_menu)
         footer.addWidget(self.sync_button)
@@ -405,10 +411,76 @@ class Reader(QMainWindow):
                 else:
                     db.execute("DELETE FROM settings WHERE key = ?", (SYNC_SETTING,))
             self.sync_now.setEnabled(self.marker_source is not None)
+            self.probe_now.setEnabled(self.marker_source is not None and self.probe_job is None)
             self.sync_button.setText("同步" if self.marker_source else "同步设置")
-            self.sync_button.setToolTip("")
+            self.update_sync_tooltip()
             self.sync_at_open()
         dialog.deleteLater()
+
+    def sync_time(self, value):
+        return datetime.fromisoformat(value).astimezone(ZoneInfo(self.config.get("timezone", "Asia/Shanghai"))).strftime(
+            "%Y-%m-%d %H:%M:%S %Z"
+        )
+
+    def update_sync_tooltip(self, error=""):
+        with connect(self.db_path) as db:
+            last = db.execute("""SELECT finished_at, result FROM sync_log
+                WHERE kind = 'sync' AND result IS NOT NULL ORDER BY id DESC LIMIT 1""").fetchone()
+        lines = [error] if error else []
+        if last:
+            data = json.loads(last["result"])
+            lines.extend([f"上次成功同步 {self.sync_time(last['finished_at'])}", self.sync_counts(data)])
+        self.sync_button.setToolTip("\n".join(lines))
+
+    @staticmethod
+    def sync_counts(data):
+        return f"收到 {data['imported']} 条版本记录，新增 {data['added']} 条，更新 {data['updated']} 条。"
+
+    def probe_summary(self, data):
+        if not data["readable"]:
+            return "SSH 已连接，快照不存在或不可读。"
+        return f"SSH 已连接，快照可读。服务器快照更新于 {self.sync_time(data['modified_at'])}，{data['bytes']:,} 字节。"
+
+    def show_sync_history(self):
+        with connect(self.db_path) as db:
+            rows = db.execute("SELECT * FROM sync_log ORDER BY id DESC LIMIT 200").fetchall()
+        entries = []
+        for row in rows:
+            title = "同步" if row["kind"] == "sync" else "连接测试"
+            if row["error"] is not None:
+                detail = f"失败\n{row['error']}"
+            elif row["result"] is None:
+                active = self.sync_job if row["kind"] == "sync" else self.probe_job
+                detail = "尚无完成记录" if active is None else "等待完成"
+            else:
+                data = json.loads(row["result"])
+                detail = self.sync_counts(data) if row["kind"] == "sync" else self.probe_summary(data)
+            stamp = self.sync_time(row["started_at"])
+            finished = f"\n完成于 {self.sync_time(row['finished_at'])}" if row["finished_at"] else ""
+            entries.append(f"{stamp}   {title}   {row['target']}{finished}\n{detail}")
+        self.sync_history.set_entries(entries)
+        self.sync_history.show()
+        self.sync_history.raise_()
+
+    @Slot()
+    def test_server_connection(self):
+        if self.marker_source is None or self.probe_job is not None:
+            return
+        source = self.marker_source
+        self.probe_now.setEnabled(False)
+        self.statusBar().showMessage("正在测试服务器连接…")
+        self.probe_job = Job(lambda: source.probe(self.db_path))
+        self.probe_job.signals.done.connect(self.probe_finished)
+        QThreadPool.globalInstance().start(self.probe_job)
+
+    @Slot(object)
+    def probe_finished(self, result):
+        self.probe_job = None
+        self.probe_now.setEnabled(self.marker_source is not None)
+        succeeded, data = result
+        message = self.probe_summary(data) if succeeded else "服务器连接测试失败。"
+        self.statusBar().showMessage(message, 12000)
+        self.show_sync_history()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -423,7 +495,7 @@ class Reader(QMainWindow):
             self.today = datetime.now(ZoneInfo(self.config.get("timezone", "Asia/Shanghai"))).date()
         today = self.today
         self.sync_button.setText("同步中…")
-        self.sync_button.setEnabled(False)
+        self.sync_now.setEnabled(False)
         self.sync_job = Job(lambda: source.sync(self.db_path, self.config, today))
         self.sync_job.signals.done.connect(self.sync_finished)
         QThreadPool.globalInstance().start(self.sync_job)
@@ -431,11 +503,13 @@ class Reader(QMainWindow):
     @Slot(object)
     def sync_finished(self, result):
         self.sync_job = None
-        self.sync_button.setEnabled(True)
+        self.sync_now.setEnabled(self.marker_source is not None)
         succeeded, data = result
+        if self.sync_history.isVisible():
+            self.show_sync_history()
         if not succeeded:
             self.sync_button.setText("同步失败")
-            self.sync_button.setToolTip(data)
+            self.update_sync_tooltip(data)
             self.statusBar().showMessage("快照同步失败，继续使用本地论文库。", 10000)
             return
         paper = self.paper
@@ -448,7 +522,7 @@ class Reader(QMainWindow):
         else:
             self.open_paper(index)
         self.sync_button.setText("已同步")
-        self.sync_button.setToolTip(f"收到 {data} 条论文版本记录。")
+        self.update_sync_tooltip()
 
     def setup_desktop_actions(self, keys):
         app = QApplication.instance()
@@ -936,6 +1010,7 @@ class Reader(QMainWindow):
             self.statusBar().showMessage("已导出笔记", 5000)
 
     def closeEvent(self, event):
+        self.sync_history.close()
         if self.hotkeys:
             self.hotkeys.close()
         if self.tray:
